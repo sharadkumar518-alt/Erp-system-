@@ -8912,7 +8912,7 @@ function _muDlg(idx){
       t_edit:d.querySelector('#muE').checked,t_delete:d.querySelector('#muD').checked,
       t_tabs:_vis.length?_vis.join(','):null,t_blocked:d.querySelector('#muB').checked,
       t_tab_rights:_any?_tr:null, t_days:(_dv&&_dv>0)?_dv:null}).then(function(j){
-      if(j&&j.ok){ toast(isNew?'User ban gaya':'Update ho gaya','ok'); d.remove(); _muLoad(); }
+      if(j&&j.ok){ try{ AUDIT.add(isNew?'USER_CREATE':'USER_EDIT','Manage Users',tu,'role '+d.querySelector('#muR').value+(d.querySelector('#muB').checked?' | blocked':'')+(tp?' | password changed':'')); }catch(e){} toast(isNew?'User ban gaya':'Update ho gaya','ok'); d.remove(); _muLoad(); }
       else { toast((j&&(j.error||j.message))?(j.error||j.message):'Save nahi hua','err'); d.querySelector('#muS').disabled=false; }
     }).catch(function(){ toast('Network error','err'); d.querySelector('#muS').disabled=false; });
   };
@@ -8928,7 +8928,7 @@ function _muDel(idx){
   d.querySelector('#mdX').onclick=function(){ d.remove(); };
   d.querySelector('#mdY').onclick=function(){
     _muRpc('comsyn_user_delete',{u:cr.u,p:cr.p,t_user:r.username}).then(function(j){
-      if(j&&j.ok){ toast('Delete ho gaya','ok'); d.remove(); _muLoad(); }
+      if(j&&j.ok){ try{ AUDIT.add('USER_DELETE','Manage Users',r.username,''); }catch(e){} toast('Delete ho gaya','ok'); d.remove(); _muLoad(); }
       else { toast((j&&j.error)?j.error:'Delete nahi hua','err'); }
     }).catch(function(){ toast('Network error','err'); });
   };
@@ -9289,6 +9289,23 @@ function renderUsers(){
     </table></div>
     <div class="hint2">Green = abhi active (2 min ke andar) \u00b7 Ek hi ID se kai log ho to har device ki alag row \u00b7 Sirf usi device ko block karo jise rokna hai \u2014 baki sab chalte rahenge.</div>
     <div style="margin-top:14px">
+      <button class="btn btn-ghost" id="usrAudBtn" style="font-weight:800">
+        <span class="mu-arrow" style="display:inline-block;width:14px;color:#7488a0">\u25B8</span> Audit Trail \u2014 kisne, kab, kya badla
+      </button>
+      <div id="usrAudWrap" style="display:none;margin-top:10px">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+          <input id="usrAudQ" placeholder="Search: user, panel, detail\u2026" style="flex:1;min-width:150px;padding:8px 10px;border:1px solid #d5dde8;border-radius:8px;font-size:13px">
+          <select id="usrAudA" style="padding:8px;border:1px solid #d5dde8;border-radius:8px;font-size:13px"><option value="">All actions</option><option>CREATE</option><option>EDIT</option><option>DELETE</option><option>RESTORE</option><option>SAVE</option><option>USER_CREATE</option><option>USER_EDIT</option><option>USER_DELETE</option></select>
+          <button class="btn btn-ghost" id="usrAudR">Refresh</button>
+        </div>
+        <div class="utblw"><table>
+          <thead><tr><th>WHEN</th><th>USER</th><th>ACTION</th><th>PANEL</th><th>REF</th><th>DETAIL</th></tr></thead>
+          <tbody id="usrAudRows"><tr><td colspan="6" style="text-align:center;color:#8a99ad;padding:22px">Loading\u2026</td></tr></tbody>
+        </table></div>
+        <div class="hint2">Entries (Create / Edit / Delete / Restore) ki poori detail aati hai. Orders, Batch jaise panels ke liye abhi sirf yeh dikhta hai ki kis user ne kab save kiya.</div>
+      </div>
+    </div>
+    <div style="margin-top:14px">
       <button class="btn btn-ghost" id="usrHistBtn" style="font-weight:800">
         <span class="mu-arrow" style="display:inline-block;width:14px;color:#7488a0">\u25B8</span> History \u2014 ab tak jitne bhi login hue
       </button>
@@ -9342,6 +9359,45 @@ function renderUsers(){
   /* History section — bandh shuru hoti hai, sirf click par khulti aur data laati hai.
      Page load par khud data nahi mangwati — isse page saaf-suthra rehta hai aur
      bina zarurat Supabase call bhi nahi jaata. */
+  /* Audit Trail viewer — sirf click par khulta hai aur data laata hai */
+  var _audRows=[], _audLoaded=false;
+  function _audPaint(){
+    var tb=document.getElementById('usrAudRows'); if(!tb) return;
+    var q=((document.getElementById('usrAudQ')||{}).value||'').toLowerCase().trim();
+    var a=(document.getElementById('usrAudA')||{}).value||'';
+    var rows=_audRows.filter(function(x){
+      if(a && x.action!==a) return false;
+      if(!q) return true;
+      return (String(x.username||'')+' '+String(x.panel||'')+' '+String(x.detail||'')+' '+String(x.ref||'')+' '+String(x.action||'')).toLowerCase().indexOf(q)>=0;
+    });
+    if(!rows.length){ tb.innerHTML='<tr><td colspan="6" style="text-align:center;color:#8a99ad;padding:22px">Koi record nahi</td></tr>'; return; }
+    var col={CREATE:'#1e7d47',EDIT:'#2e6fbd',DELETE:'#c0392b',RESTORE:'#b8860b',SAVE:'#5a6b80'};
+    tb.innerHTML=rows.map(function(x){
+      var when=''; try{ when=new Date(x.at).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}); }catch(e){}
+      var c=col[x.action]||'#7c4dcc';
+      return '<tr><td>'+esc(when)+'</td><td style="font-weight:700">'+esc(x.username||'')+'</td>'
+        +'<td><span class="dvc" style="background:#f3f5f8;color:'+c+';font-weight:800">'+esc(x.action||'')+'</span></td>'
+        +'<td>'+esc(x.panel||'')+'</td><td>'+esc(x.ref||'')+'</td><td>'+esc(x.detail||'')+'</td></tr>';
+    }).join('');
+  }
+  function _audLoad(){
+    var u,pw; try{ u=sessionStorage.getItem('comsyn_user'); pw=sessionStorage.getItem('comsyn_pass'); }catch(e){}
+    var tb=document.getElementById('usrAudRows'); if(!tb||!u||!pw) return;
+    fetch(SUPABASE_URL+'/rest/v1/rpc/comsyn_audit_list',{method:'POST',headers:SB_HEADERS,body:JSON.stringify({u:u,p:pw,lim:400})})
+      .then(function(r){ if(!r.ok) throw new Error('x'); return r.json(); })
+      .then(function(rows){ _audRows=Array.isArray(rows)?rows:[]; _audPaint(); })
+      .catch(function(){ tb.innerHTML='<tr><td colspan="6" style="text-align:center;color:#c0392b;padding:22px">Load nahi ho paya \u2014 audit-trail-setup.sql Supabase me chalaya hai?</td></tr>'; });
+  }
+  document.getElementById('usrAudBtn').onclick=function(){
+    var wrap=document.getElementById('usrAudWrap'), arrow=this.querySelector('.mu-arrow');
+    var opening=wrap.style.display==='none';
+    wrap.style.display=opening?'':'none';
+    if(arrow) arrow.textContent=opening?'\u25BE':'\u25B8';
+    if(opening && !_audLoaded){ _audLoaded=true; _audLoad(); }
+  };
+  document.getElementById('usrAudR').onclick=_audLoad;
+  document.getElementById('usrAudQ').oninput=_audPaint;
+  document.getElementById('usrAudA').onchange=_audPaint;
   var _histLoaded=false;
   document.getElementById('usrHistBtn').onclick=function(){
     var wrap=document.getElementById('usrHistWrap');
@@ -11378,11 +11434,11 @@ var RECSYNC=(function(){
   function flush(){
     if(!on||off||pushing) return;
     var c=creds(); if(!c.u||!c.p) return;
-    var all=slimAll(), live={}, out=[];
+    var all=slimAll(), live={}, out=[], _aNew={}, _aRes={}, _aOld={};
     all.forEach(function(r){
       if(!r||!r.id) return; live[r.id]=1;
       var js; try{ js=JSON.stringify(r); }catch(e){ return; }
-      if(sig[r.id]!==js){ sig[r.id]=js; out.push(r); }
+      if(sig[r.id]!==js){ if(sig[r.id]===undefined) _aNew[r.id]=1; sig[r.id]=js; out.push(r); }
     });
     /* DELETE sirf tab jab user ne sach me delete kiya ho (markDel se aaya ho).
        Andaza lagana khatarnak hai — cache abhi load na hui ho to poore
@@ -11393,10 +11449,10 @@ var RECSYNC=(function(){
         delete sig[id];
         var back=null; for(var i=0;i<all.length;i++){ if(all[i]&&all[i].id===id){ back=all[i]; break; } }
         if(back){ var j2; try{ j2=JSON.stringify(back); }catch(e){ j2=''; }
-          sig[id]=j2; if(out.indexOf(back)<0) out.push(back); }
+          sig[id]=j2; _aRes[id]=1; if(out.indexOf(back)<0) out.push(back); }
         return;
       }
-      del.push(id); delete sig[id];
+      del.push(id); _aOld[id]=sig[id]; delete sig[id];
     });
     pendingDel={};
     if(!out.length && !del.length) return;
@@ -11409,6 +11465,7 @@ var RECSYNC=(function(){
       .then(function(res){
         var bad=res.filter(function(j){ return j&&j.error; })[0];
         if(bad){ try{ toast('\u26A0\uFE0F Cloud save nahi hua — '+bad.error,'err'); }catch(e){} out.forEach(function(r){ delete sig[r.id]; }); return; }
+        try{ AUDIT.recs(out,del,_aNew,_aRes,_aOld); }catch(e){}
         return rpc('comsyn_rec_ver',{u:c.u,p:c.p}).then(function(j){ if(j&&j.mx){ setSince(j.mx); lastVer=String(j.mx)+'|'+String(j.n||0); } });
       })
       .catch(function(){ out.forEach(function(r){ delete sig[r.id]; }); })   /* agli baar dobara try hoga */
@@ -11458,6 +11515,79 @@ var RECSYNC=(function(){
    kis screen par, kya error aa raha hai.
    Ek jaisi error baar-baar spam na ho isliye throttle laga hai.
    ===================================================================== */
+/* =====================================================================
+   AUDIT TRAIL — kisne, kab, kya badla. Ye sirf LIKHTA hai; kabhi kisi save/
+   delete ko roakta nahi. SQL (audit-trail-setup.sql) na chala ho to chupchap
+   band ho jata hai, baaki app waisa hi chalta hai.
+   ===================================================================== */
+var AUDIT=(function(){
+  var q=[], t=null, dead=false, fails=0, lastSt={};
+  function cr(){ var u,p; try{ u=sessionStorage.getItem('comsyn_user'); p=sessionStorage.getItem('comsyn_pass'); }catch(e){} return {u:u,p:p}; }
+  function add(action,panel,ref,detail){
+    try{
+      if(dead) return;
+      q.push({a:String(action||'').slice(0,40),pn:String(panel||'').slice(0,60),rf:String(ref||'').slice(0,80),dt:String(detail||'').slice(0,300)});
+      if(q.length>300) q.splice(0,q.length-300);
+      clearTimeout(t); t=setTimeout(send,1500);
+    }catch(e){}
+  }
+  function send(){
+    try{
+      var c=cr(); if(!c.u||!c.p||!q.length||dead) return;
+      var rows=q.splice(0,50);
+      fetch(SUPABASE_URL+'/rest/v1/rpc/comsyn_audit_add',{method:'POST',headers:SB_HEADERS,body:JSON.stringify({u:c.u,p:c.p,rows:rows})})
+        .then(function(r){
+          if(r.status===404){ dead=true; return; }
+          if(!r.ok){ fails++; if(fails>3){ dead=true; return; } q=rows.concat(q).slice(-300); t=setTimeout(send,5000); return; }
+          fails=0; if(q.length) t=setTimeout(send,500);
+        })
+        .catch(function(){ fails++; if(fails>3){ dead=true; return; } q=rows.concat(q).slice(-300); t=setTimeout(send,8000); });
+    }catch(e){}
+  }
+  function hv(o,re){ try{ return recHeaderVal(o,re)||''; }catch(e){ return ''; } }
+  function describe(o){
+    var p=[];
+    try{ if(o.date) p.push('Date '+o.date); }catch(e){}
+    var m=hv(o,/machine/i), sh=hv(o,/shift/i), od=hv(o,/order/i), fl=hv(o,/file/i);
+    if(m) p.push('Machine '+m); if(sh) p.push('Shift '+sh); if(od) p.push('Order '+od); if(fl) p.push('File '+fl);
+    return p.join(' | ');
+  }
+  function recs(out,del,aNew,aRes,aOld){
+    try{
+      (out||[]).forEach(function(r){
+        var rec=null; try{ rec=(RECORDS||[]).find(function(x){ return x&&x.id===r.id; }); }catch(e){}
+        var act=aRes[r.id]?'RESTORE':(aNew[r.id]?'CREATE':'EDIT');
+        add(act,'Cutting Entry',String(r.id).slice(-6),describe(rec||r));
+      });
+      (del||[]).forEach(function(id){
+        var d=''; try{ var o=JSON.parse(aOld[id]); hydrateRec(o); d=describe(o); }catch(e){}
+        add('DELETE','Cutting Entry',String(id).slice(-6),d);
+      });
+    }catch(e){}
+  }
+  var LBL={};
+  function label(k){
+    try{
+      if(!LBL.ready){
+        LBL[KEY_ORD]='Order Entry'; LBL[KEY_BATCH]='Batch'; LBL[KEY_TRASH]='Trash'; LBL[KEY_EXTRA]='Extra Order Cutting';
+        LBL[KEY_LINEP]='Daily Line Production'; LBL[KEY_LINEPCFG]='Line Assignment'; LBL[KEY_ROLLRET]='Return Roll';
+        LBL[KEY_LOC]='Location'; LBL[KEY_CFG]='Assignment (form layout)'; LBL[KEY_OCFG]='Order Entry Assignment';
+        LBL[KEY_DLRIGHTS]='Download Rights'; LBL[KEY_GPSSTRICT]='GPS Setting'; LBL[KEY_TXTCASE]='Text Case Setting';
+        LBL.ready=1;
+      }
+    }catch(e){}
+    return LBL[k]||'';
+  }
+  function state(k){
+    try{
+      var l=label(k); if(!l) return;
+      var now=Date.now(); if(lastSt[k] && now-lastSt[k]<10000) return;   /* ek hi panel ke baar-baar save ek line me */
+      lastSt[k]=now;
+      add('SAVE',l,'','Data saved');
+    }catch(e){}
+  }
+  return {add:add,recs:recs,state:state};
+})();
 var ERRLOG=(function(){
   var seen={}, sent=0, MAXPERSESSION=25;
   /* true lautata hai sirf tab jab error sach me log hui.
@@ -11610,7 +11740,7 @@ function showErrorLog(){
       .then(function(r){
         if(!r.ok){ r.text().then(function(tx){ syncFail(k,r.status,tx); }).catch(function(){ syncFail(k,r.status,''); });
           if(!isRetry) setTimeout(function(){ push(k,v,true); },1500); return; }
-        return r.json().catch(function(){return null;}).then(function(j){ if(j && j.error){ syncFail(k,'rpc',j.error); if(!isRetry) setTimeout(function(){ push(k,v,true); },1500); } });
+        return r.json().catch(function(){return null;}).then(function(j){ if(j && j.error){ syncFail(k,'rpc',j.error); if(!isRetry) setTimeout(function(){ push(k,v,true); },1500); } else { try{ AUDIT.state(k); }catch(e){} } });
       })
       .catch(function(){ syncFail(k,'network',''); if(!isRetry) setTimeout(function(){ push(k,v,true); },1500); });
   },400); }
